@@ -4,6 +4,7 @@ import { db } from '../lib/firebase';
 import { BookOpen, CheckSquare, PlusCircle, PenTool, Trash2, Loader2, Printer, Settings, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import ConfirmModal from '../components/ConfirmModal';
+import { escapeHtml, clampNumber } from '../lib/sanitize';
 
 interface Book {
   id: string;
@@ -169,12 +170,24 @@ export default function BooksManagement() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const data = { bookNo, title, author, isBorrowed, borrower, borrowDate, returnDate };
+    const data = {
+      bookNo: bookNo.trim().slice(0, 30),
+      title: title.trim().slice(0, 200),
+      author: author.trim().slice(0, 100),
+      isBorrowed: isBorrowed === '是' ? '是' : '否',
+      borrower: borrower.trim().slice(0, 100),
+      borrowDate: borrowDate.trim().slice(0, 30),
+      returnDate: returnDate.trim().slice(0, 30),
+    };
+    if (!data.bookNo || !data.title) {
+      alert('請填寫書籍編號與書名');
+      return;
+    }
     try {
       if (editId) await updateDoc(doc(db, 'bear_books', editId), data);
       else await addDoc(collection(db, 'bear_books'), data);
       setIsModalOpen(false);
-    } catch (error) {
+    } catch {
       alert('儲存失敗');
     }
   };
@@ -259,7 +272,7 @@ export default function BooksManagement() {
       }
     }
 
-    const weeks = targetWeeks || 21;
+    const weeks = clampNumber(targetWeeks, 1, 50, 21);
     const weeklyArrangements = [];
 
     for (let w = 0; w < weeks; w++) {
@@ -310,9 +323,10 @@ export default function BooksManagement() {
     });
     const sortedBooks = Array.from(allBooksMap.values()).sort((a: any, b: any) => String(a.bookNo || '').localeCompare(String(b.bookNo || ''), undefined, {numeric: true, sensitivity: 'base'}));
     
-    // Vertical text using <br>
-    const titleChars = `${arrangementData.academicYear}班級圖書借閱登記表 小熊班`.split('');
-    const verticalTitle = titleChars.map(c => c === ' ' ? '<br><br>' : c).join('<br>');
+    // Vertical text using <br> (escaped to prevent HTML injection)
+    const safeYear = String(arrangementData.academicYear || '');
+    const titleChars = `${safeYear}班級圖書借閱登記表 小熊班`.split('');
+    const verticalTitle = titleChars.map(c => c === ' ' ? '<br><br>' : escapeHtml(c)).join('<br>');
 
     let htmlContent = `
     <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
@@ -384,17 +398,21 @@ export default function BooksManagement() {
       sortedBooks.forEach((bk: any) => {
         const item1 = w1.items.find((it: any) => it.book?.id === bk.id);
         const item2 = w2 ? w2.items.find((it: any) => it.book?.id === bk.id) : null;
+        const safeBookNo = escapeHtml(bk.bookNo || '');
+        const safeBookTitle = escapeHtml(bk.title || '');
+        const safeStudent1 = item1 ? escapeHtml(item1.student?.name || '') : '';
+        const safeStudent2 = item2 ? escapeHtml(item2.student?.name || '') : '';
 
         htmlContent += `
           <tr>
-            <td>${bk.bookNo || ''}</td>
-            <td style="text-align: left;">${bk.title || ''}</td>
-            <td>${item1 ? item1.student.name : ''}</td>
+            <td>${safeBookNo}</td>
+            <td style="text-align: left;">${safeBookTitle}</td>
+            <td>${safeStudent1}</td>
             <td></td>
             ${w2 ? `
-              <td>${bk.bookNo || ''}</td>
-              <td style="text-align: left;">${bk.title || ''}</td>
-              <td>${item2 ? item2.student.name : ''}</td>
+              <td>${safeBookNo}</td>
+              <td style="text-align: left;">${safeBookTitle}</td>
+              <td>${safeStudent2}</td>
               <td></td>
             ` : `<td></td><td></td><td></td><td></td>`}
           </tr>
@@ -417,10 +435,11 @@ export default function BooksManagement() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `小熊班_借閱登記表_${arrangementData.academicYear}學年.doc`;
+    link.download = `小熊班_借閱登記表_${safeYear}學年.doc`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleDeleteArrangement = () => {

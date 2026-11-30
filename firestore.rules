@@ -1,0 +1,534 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — 小熊班務系統 (bear-class-manager)
+// ===============================================================
+//
+// Authentication & Authorization:
+//   - Google Sign-In ONLY (sign_in_provider == 'google.com', strictly
+//     forbidding 'anonymous' auth, requiring email_verified == true).
+//   - Bootstrap Admin: hardcoded verified email 'lighminge@gmail.com'
+//     (case-insensitive via .lower()). Admin privilege is NEVER read
+//     from client-writable Firestore document fields.
+//   - Authorized Teachers: Admin OR verified Google users whose
+//     lowercase email exists as a document ID in `bear_allowedUsers`.
+//
+// Collection: bear_allowedUsers
+// Document ID: lowercase email string (3..254 chars, valid email format)
+// Access: get (Admin or own verified lowercase email); list/create/update/delete (Admin only)
+// Fields:
+//   - email: string (required, immutable on update, == docId, 3..254 chars, valid email)
+//   - name: string (optional, 0..100 chars) - display name of authorized teacher
+//   - addedBy: string (optional, 0..254 chars) - admin email who added entry
+//   - addedAt: timestamp or positive int (optional) - creation timestamp
+//
+// Collection: bear_settings
+// Document ID: 'main'
+// Access: read/create/update (Authorized Teachers); delete (Admin only)
+// Fields (all optional to support partial merge writes):
+//   - academicYear: string (optional, 0..10 chars)
+//   - semester: string (optional, 0..20 chars)
+//   - leadTeacher: string (optional, 0..50 chars)
+//   - coTeacher: string (optional, 0..50 chars)
+//   - teachersRotation: map (optional, keys only ['teacherA', 'teacherB', 'firstWeekLead'], each string 0..50 chars)
+//
+// Collection: bear_settings
+// Document ID: 'bulletin'
+// Access: read/create/update (Authorized Teachers); delete (Admin only)
+// Fields:
+//   - notes: list (required, size <= 200) - sticky notes array
+//
+// Collection: bear_students
+// Document ID: auto-generated ID
+// Access: read/create/update/delete (Authorized Teachers)
+// Fields:
+//   - academicYear: string (required, 0..10 chars)
+//   - seatNo: string (0..10 chars) or int (0..9999) (required)
+//   - name: string (required, 1..50 chars)
+//   - gender: string (optional, 0..10 chars)
+//   - status: string (optional, 0..20 chars)
+//   - allergens: string (optional, 0..500 chars)
+//   - emergencyContact: string (optional, 0..100 chars) [PII]
+//   - emergencyPhone: string (optional, 0..50 chars) [PII]
+//
+// Collection: bear_teachers
+// Document ID: auto-generated ID
+// Access: read/create/update/delete (Authorized Teachers)
+// Fields:
+//   - name: string (required, 1..50 chars)
+//   - title: string (optional, 0..50 chars)
+//   - phone: string (optional, 0..50 chars) [PII]
+//   - email: string (optional, 0..254 chars, empty or valid email) [PII]
+//
+// Collection: bear_teacherLeaves
+// Document ID: 'all' ONLY
+// Access: read/create/update (Authorized Teachers); delete (Admin only)
+// Fields:
+//   - records: map (required, size <= 5000) - { 'YYYY-MM-DD': teacherName }
+//
+// Collection: bear_attendance
+// Document ID: 'YYYY-MM-DD' (regex ^\d{4}-\d{2}-\d{2}$ enforced on create/update)
+// Access: read/create/update (Authorized Teachers); delete (Admin only)
+// Fields:
+//   - records: map (required, size <= 200) - { [studentId]: { status, remarks } }
+//
+// Collection: bear_annualEvents
+// Document ID: string <= 30 chars (e.g., '114_上學期')
+// Access: read/create/update (Authorized Teachers); delete (Admin only)
+// Fields:
+//   - startDate: string (required, 0..20 chars)
+//   - weeks: list (required, size <= 30)
+//
+// Collection: bear_classEvents
+// Document ID: string <= 30 chars (e.g., '114_上學期')
+// Access: read/create/update (Authorized Teachers); delete (Admin only)
+// Fields:
+//   - weeks: map (optional, size <= 30)
+//   - themes: map (optional, size <= 30)
+//
+// Collection: bear_scheduleEntries
+// Document ID: string <= 30 chars (e.g., '2026-11-30_0')
+// Access: read/create/update (Authorized Teachers); delete (Admin only)
+// Fields (all optional strings to support partial merge & blur saves):
+//   - weather: string (optional, 0..50 chars)
+//   - act: string (optional, 0..5000 chars)
+//   - motor: string (optional, 0..5000 chars)
+//   - ref: string (optional, 0..5000 chars)
+//   - ane: string (optional, 0..5000 chars)
+//   - com: string (optional, 0..5000 chars)
+//
+// Collection: bear_books
+// Document ID: auto-generated ID
+// Access: read/create/update/delete (Authorized Teachers)
+// Fields:
+//   - bookNo: string (required, 0..30 chars)
+//   - title: string (required, 1..200 chars)
+//   - author: string (optional, 0..100 chars)
+//   - isBorrowed: string (required, in ['是', '否'])
+//   - borrower: string (optional, 0..100 chars)
+//   - borrowDate: string (optional, 0..30 chars)
+//   - returnDate: string (optional, 0..30 chars)
+//
+// Collection: bear_autoArrangements
+// Document ID: 'main' ONLY
+// Access: read/create/update/delete (Authorized Teachers)
+// Fields:
+//   - weeks: int (required, 1..52)
+//   - startDate: string (required, 0..20 chars)
+//   - academicYear: string (required, 0..10 chars)
+//   - method: string (required, in ['sequential', 'random', 'reverse'])
+//   - weeklyArrangements: list (required, size <= 52)
+//
+// Collection: bear_indicators
+// Document ID: auto-generated ID
+// Access: read/create/update/delete (Authorized Teachers)
+// Fields:
+//   - domain: string (required, 1..100 chars)
+//   - ability: string (required, 1..200 chars)
+//   - aspect: string (required, 1..200 chars)
+//   - objective: string (required, 1..500 chars)
+//   - age23: string (optional, 0..2000 chars)
+//   - age34: string (optional, 0..2000 chars)
+//   - age45: string (optional, 0..2000 chars)
+//   - age56: string (optional, 0..2000 chars)
+//   - remarks: map (optional, size <= 100)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions — Authentication & Authorization
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Google Sign-In ONLY: strictly forbid anonymous auth and require verified email
+    function isVerifiedUser() {
+      return isAuthenticated() &&
+             'firebase' in request.auth.token &&
+             request.auth.token.firebase.sign_in_provider != 'anonymous' &&
+             request.auth.token.firebase.sign_in_provider == 'google.com' &&
+             request.auth.token.email is string &&
+             request.auth.token.email_verified == true;
+    }
+
+    // Bootstrap Admin derived strictly from verified Google email (never from Firestore data)
+    function isAdmin() {
+      return isVerifiedUser() &&
+             request.auth.token.email.lower() == 'lighminge@gmail.com';
+    }
+
+    // Admin OR verified Google user present in admin-managed allowlist
+    function isAuthorizedTeacher() {
+      return isAdmin() ||
+             (isVerifiedUser() &&
+              exists(/databases/$(database)/documents/bear_allowedUsers/$(request.auth.token.email.lower())));
+    }
+
+    // ===============================================================
+    // Helper Functions — Schema & Type Validation
+    // ===============================================================
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Strict key allowlist for document creation (blocks schema pollution)
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Affected-keys allowlist for document updates (blocks new extraneous fields
+    // while tolerating unchanged legacy fields migrated from the prior system)
+    function affectedKeysOnly(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isOptionalMap(data, field, maxSize) {
+      return !(field in data) || (data[field] is map && data[field].size() <= maxSize);
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() >= 3 &&
+             email.size() <= 254 &&
+             email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidDateId(dateId) {
+      return dateId is string && dateId.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    // ===============================================================
+    // Domain Validators (Invoked on BOTH create and update)
+    // ===============================================================
+
+    function isValidAllowedUser(emailDocId, data) {
+      return emailDocId == emailDocId.lower() &&
+             isValidEmail(emailDocId) &&
+             hasRequiredFields(data, ['email']) &&
+             data.email == emailDocId &&
+             isValidEmail(data.email) &&
+             isOptionalString(data, 'name', 0, 100) &&
+             isOptionalString(data, 'addedBy', 0, 254) &&
+             (!('addedAt' in data) ||
+              data.addedAt is timestamp ||
+              (data.addedAt is int && data.addedAt > 0));
+    }
+
+    function isValidTeachersRotation(rot) {
+      return rot is map &&
+             rot.keys().hasOnly(['teacherA', 'teacherB', 'firstWeekLead']) &&
+             isOptionalString(rot, 'teacherA', 0, 50) &&
+             isOptionalString(rot, 'teacherB', 0, 50) &&
+             isOptionalString(rot, 'firstWeekLead', 0, 50);
+    }
+
+    function isValidSettingsMain(data) {
+      return isOptionalString(data, 'academicYear', 0, 10) &&
+             isOptionalString(data, 'semester', 0, 20) &&
+             isOptionalString(data, 'leadTeacher', 0, 50) &&
+             isOptionalString(data, 'coTeacher', 0, 50) &&
+             (!('teachersRotation' in data) || isValidTeachersRotation(data.teachersRotation));
+    }
+
+    function isValidSettingsBulletin(data) {
+      return hasRequiredFields(data, ['notes']) && isValidList(data.notes, 200);
+    }
+
+    function isValidStudent(data) {
+      return hasRequiredFields(data, ['academicYear', 'seatNo', 'name']) &&
+             isValidString(data.academicYear, 0, 10) &&
+             (isValidString(data.seatNo, 0, 10) ||
+              (data.seatNo is int && data.seatNo >= 0 && data.seatNo <= 9999)) &&
+             isValidString(data.name, 1, 50) &&
+             isOptionalString(data, 'gender', 0, 10) &&
+             isOptionalString(data, 'status', 0, 20) &&
+             isOptionalString(data, 'allergens', 0, 500) &&
+             isOptionalString(data, 'emergencyContact', 0, 100) &&
+             isOptionalString(data, 'emergencyPhone', 0, 50);
+    }
+
+    function isValidTeacher(data) {
+      return hasRequiredFields(data, ['name']) &&
+             isValidString(data.name, 1, 50) &&
+             isOptionalString(data, 'title', 0, 50) &&
+             isOptionalString(data, 'phone', 0, 50) &&
+             (!('email' in data) ||
+              (data.email is string &&
+               data.email.size() <= 254 &&
+               (data.email == '' || isValidEmail(data.email))));
+    }
+
+    function isValidTeacherLeaves(data) {
+      return hasRequiredFields(data, ['records']) &&
+             data.records is map &&
+             data.records.size() <= 5000;
+    }
+
+    function isValidAttendance(data) {
+      return hasRequiredFields(data, ['records']) &&
+             data.records is map &&
+             data.records.size() <= 200;
+    }
+
+    function isValidAnnualEvent(data) {
+      return hasRequiredFields(data, ['startDate', 'weeks']) &&
+             isValidString(data.startDate, 0, 20) &&
+             isValidList(data.weeks, 30);
+    }
+
+    function isValidClassEvent(data) {
+      return isOptionalMap(data, 'weeks', 30) &&
+             isOptionalMap(data, 'themes', 30);
+    }
+
+    function isValidScheduleEntry(data) {
+      return isOptionalString(data, 'weather', 0, 50) &&
+             isOptionalString(data, 'act', 0, 5000) &&
+             isOptionalString(data, 'motor', 0, 5000) &&
+             isOptionalString(data, 'ref', 0, 5000) &&
+             isOptionalString(data, 'ane', 0, 5000) &&
+             isOptionalString(data, 'com', 0, 5000);
+    }
+
+    function isValidBook(data) {
+      return hasRequiredFields(data, ['bookNo', 'title', 'isBorrowed']) &&
+             isValidString(data.bookNo, 0, 30) &&
+             isValidString(data.title, 1, 200) &&
+             isOptionalString(data, 'author', 0, 100) &&
+             data.isBorrowed is string &&
+             data.isBorrowed in ['是', '否'] &&
+             isOptionalString(data, 'borrower', 0, 100) &&
+             isOptionalString(data, 'borrowDate', 0, 30) &&
+             isOptionalString(data, 'returnDate', 0, 30);
+    }
+
+    function isValidAutoArrangement(data) {
+      return hasRequiredFields(data, ['weeks', 'startDate', 'academicYear', 'method', 'weeklyArrangements']) &&
+             data.weeks is int && data.weeks >= 1 && data.weeks <= 52 &&
+             isValidString(data.startDate, 0, 20) &&
+             isValidString(data.academicYear, 0, 10) &&
+             data.method is string &&
+             data.method in ['sequential', 'random', 'reverse'] &&
+             isValidList(data.weeklyArrangements, 52);
+    }
+
+    function isValidIndicator(data) {
+      return hasRequiredFields(data, ['domain', 'ability', 'aspect', 'objective']) &&
+             isValidString(data.domain, 1, 100) &&
+             isValidString(data.ability, 1, 200) &&
+             isValidString(data.aspect, 1, 200) &&
+             isValidString(data.objective, 1, 500) &&
+             isOptionalString(data, 'age23', 0, 2000) &&
+             isOptionalString(data, 'age34', 0, 2000) &&
+             isOptionalString(data, 'age45', 0, 2000) &&
+             isOptionalString(data, 'age56', 0, 2000) &&
+             isOptionalMap(data, 'remarks', 100);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Authorized teacher allowlist (PII-protected: non-admins can ONLY get own email doc)
+    match /bear_allowedUsers/{email} {
+      allow get: if isAdmin() ||
+                    (isVerifiedUser() && email == request.auth.token.email.lower());
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+                       hasOnlyAllowedFields(['email', 'name', 'addedBy', 'addedAt']) &&
+                       isValidAllowedUser(email, request.resource.data);
+      allow update: if isAdmin() &&
+                       affectedKeysOnly(['name', 'addedBy', 'addedAt']) &&
+                       areImmutableFieldsUnchanged(['email']) &&
+                       isValidAllowedUser(email, request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Global class settings ('main') and bulletin board notes ('bulletin')
+    match /bear_settings/{docId} {
+      allow read: if isAuthorizedTeacher() && (docId == 'main' || docId == 'bulletin');
+      allow create: if isAuthorizedTeacher() && (
+                       (docId == 'main' &&
+                        hasOnlyAllowedFields(['academicYear', 'semester', 'leadTeacher', 'coTeacher', 'teachersRotation']) &&
+                        isValidSettingsMain(request.resource.data)) ||
+                       (docId == 'bulletin' &&
+                        hasOnlyAllowedFields(['notes']) &&
+                        isValidSettingsBulletin(request.resource.data))
+                     );
+      allow update: if isAuthorizedTeacher() && (
+                       (docId == 'main' &&
+                        affectedKeysOnly(['academicYear', 'semester', 'leadTeacher', 'coTeacher', 'teachersRotation']) &&
+                        isValidSettingsMain(request.resource.data)) ||
+                       (docId == 'bulletin' &&
+                        affectedKeysOnly(['notes']) &&
+                        isValidSettingsBulletin(request.resource.data))
+                     );
+      allow delete: if isAdmin() && (docId == 'main' || docId == 'bulletin');
+    }
+
+    // Student directory (contains PII: emergency contacts & phones; strictly authorized teachers only)
+    match /bear_students/{studentId} {
+      allow read: if isAuthorizedTeacher();
+      allow create: if isAuthorizedTeacher() &&
+                       studentId.size() <= 128 &&
+                       hasOnlyAllowedFields(['academicYear', 'seatNo', 'name', 'gender', 'status', 'allergens', 'emergencyContact', 'emergencyPhone']) &&
+                       isValidStudent(request.resource.data);
+      allow update: if isAuthorizedTeacher() &&
+                       affectedKeysOnly(['academicYear', 'seatNo', 'name', 'gender', 'status', 'allergens', 'emergencyContact', 'emergencyPhone']) &&
+                       isValidStudent(request.resource.data);
+      allow delete: if isAuthorizedTeacher();
+    }
+
+    // Teacher directory (contains PII: phone & email; strictly authorized teachers only)
+    match /bear_teachers/{teacherId} {
+      allow read: if isAuthorizedTeacher();
+      allow create: if isAuthorizedTeacher() &&
+                       teacherId.size() <= 128 &&
+                       hasOnlyAllowedFields(['name', 'title', 'phone', 'email']) &&
+                       isValidTeacher(request.resource.data);
+      allow update: if isAuthorizedTeacher() &&
+                       affectedKeysOnly(['name', 'title', 'phone', 'email']) &&
+                       isValidTeacher(request.resource.data);
+      allow delete: if isAuthorizedTeacher();
+    }
+
+    // Teacher leave calendar (singleton document 'all')
+    match /bear_teacherLeaves/{docId} {
+      allow read: if isAuthorizedTeacher() && docId == 'all';
+      allow create: if isAuthorizedTeacher() &&
+                       docId == 'all' &&
+                       hasOnlyAllowedFields(['records']) &&
+                       isValidTeacherLeaves(request.resource.data);
+      allow update: if isAuthorizedTeacher() &&
+                       docId == 'all' &&
+                       affectedKeysOnly(['records']) &&
+                       isValidTeacherLeaves(request.resource.data);
+      allow delete: if isAdmin() && docId == 'all';
+    }
+
+    // Daily student attendance (docId format YYYY-MM-DD enforced on writes; read supports collection list)
+    match /bear_attendance/{dateId} {
+      allow read: if isAuthorizedTeacher();
+      allow create: if isAuthorizedTeacher() &&
+                       isValidDateId(dateId) &&
+                       hasOnlyAllowedFields(['records']) &&
+                       isValidAttendance(request.resource.data);
+      allow update: if isAuthorizedTeacher() &&
+                       isValidDateId(dateId) &&
+                       affectedKeysOnly(['records']) &&
+                       isValidAttendance(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // School annual calendar events
+    match /bear_annualEvents/{docId} {
+      allow read: if isAuthorizedTeacher();
+      allow create: if isAuthorizedTeacher() &&
+                       docId.size() <= 30 &&
+                       hasOnlyAllowedFields(['startDate', 'weeks']) &&
+                       isValidAnnualEvent(request.resource.data);
+      allow update: if isAuthorizedTeacher() &&
+                       docId.size() <= 30 &&
+                       affectedKeysOnly(['startDate', 'weeks']) &&
+                       isValidAnnualEvent(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Class-specific weekly events & custom themes
+    match /bear_classEvents/{docId} {
+      allow read: if isAuthorizedTeacher();
+      allow create: if isAuthorizedTeacher() &&
+                       docId.size() <= 30 &&
+                       hasOnlyAllowedFields(['weeks', 'themes']) &&
+                       isValidClassEvent(request.resource.data);
+      allow update: if isAuthorizedTeacher() &&
+                       docId.size() <= 30 &&
+                       affectedKeysOnly(['weeks', 'themes']) &&
+                       isValidClassEvent(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Daily teaching journal / schedule entries
+    match /bear_scheduleEntries/{entryId} {
+      allow read: if isAuthorizedTeacher();
+      allow create: if isAuthorizedTeacher() &&
+                       entryId.size() <= 30 &&
+                       hasOnlyAllowedFields(['weather', 'act', 'motor', 'ref', 'ane', 'com']) &&
+                       isValidScheduleEntry(request.resource.data);
+      allow update: if isAuthorizedTeacher() &&
+                       entryId.size() <= 30 &&
+                       affectedKeysOnly(['weather', 'act', 'motor', 'ref', 'ane', 'com']) &&
+                       isValidScheduleEntry(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Classroom books inventory & borrowing records
+    match /bear_books/{bookId} {
+      allow read: if isAuthorizedTeacher();
+      allow create: if isAuthorizedTeacher() &&
+                       bookId.size() <= 128 &&
+                       hasOnlyAllowedFields(['bookNo', 'title', 'author', 'isBorrowed', 'borrower', 'borrowDate', 'returnDate']) &&
+                       isValidBook(request.resource.data);
+      allow update: if isAuthorizedTeacher() &&
+                       affectedKeysOnly(['bookNo', 'title', 'author', 'isBorrowed', 'borrower', 'borrowDate', 'returnDate']) &&
+                       isValidBook(request.resource.data);
+      allow delete: if isAuthorizedTeacher();
+    }
+
+    // Automatic weekly book rotation arrangement (singleton document 'main')
+    match /bear_autoArrangements/{docId} {
+      allow read: if isAuthorizedTeacher() && docId == 'main';
+      allow create: if isAuthorizedTeacher() &&
+                       docId == 'main' &&
+                       hasOnlyAllowedFields(['weeks', 'startDate', 'academicYear', 'method', 'weeklyArrangements']) &&
+                       isValidAutoArrangement(request.resource.data);
+      allow update: if isAuthorizedTeacher() &&
+                       docId == 'main' &&
+                       affectedKeysOnly(['weeks', 'startDate', 'academicYear', 'method', 'weeklyArrangements']) &&
+                       isValidAutoArrangement(request.resource.data);
+      allow delete: if isAuthorizedTeacher() && docId == 'main';
+    }
+
+    // Kindergarten learning indicators
+    match /bear_indicators/{indicatorId} {
+      allow read: if isAuthorizedTeacher();
+      allow create: if isAuthorizedTeacher() &&
+                       indicatorId.size() <= 128 &&
+                       hasOnlyAllowedFields(['domain', 'ability', 'aspect', 'objective', 'age23', 'age34', 'age45', 'age56', 'remarks']) &&
+                       isValidIndicator(request.resource.data);
+      allow update: if isAuthorizedTeacher() &&
+                       affectedKeysOnly(['domain', 'ability', 'aspect', 'objective', 'age23', 'age34', 'age45', 'age56', 'remarks']) &&
+                       isValidIndicator(request.resource.data);
+      allow delete: if isAuthorizedTeacher();
+    }
+
+    // ===============================================================
+    // Default Deny — Catch-All Rule (including all subcollections)
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

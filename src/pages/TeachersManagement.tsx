@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
 import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
-import { UserCheck, PlusCircle, PenTool, Trash2, Save, Loader2 } from 'lucide-react';
+import { db, ADMIN_EMAIL } from '../lib/firebase';
+import { UserCheck, PlusCircle, PenTool, Trash2, Save, Loader2, ShieldCheck, MailPlus } from 'lucide-react';
 import ConfirmModal from '../components/ConfirmModal';
+import { useAuth } from '../contexts/AuthContext';
+import { isValidEmail } from '../lib/sanitize';
 
 interface Teacher {
   id: string;
@@ -12,12 +14,27 @@ interface Teacher {
   email: string;
 }
 
+interface AllowedUser {
+  id: string;
+  email: string;
+  name: string;
+  addedBy?: string;
+  addedAt?: number;
+}
+
 export default function TeachersManagement() {
+  const { user, isAdmin } = useAuth();
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [formData, setFormData] = useState({ name: '', title: '', phone: '', email: '' });
+
+  // 管理員專用：Google 授權白名單狀態
+  const [allowedUsers, setAllowedUsers] = useState<AllowedUser[]>([]);
+  const [newAllowedEmail, setNewAllowedEmail] = useState('');
+  const [newAllowedName, setNewAllowedName] = useState('');
+  const [savingAllowed, setSavingAllowed] = useState(false);
 
   const [showConfirm, setShowConfirm] = useState(false);
   const [confirmType, setConfirmType] = useState<'confirm' | 'alert'>('confirm');
@@ -42,11 +59,21 @@ export default function TeachersManagement() {
       }
     });
 
+    let unsubAllowed = () => {};
+    if (isAdmin) {
+      unsubAllowed = onSnapshot(collection(db, 'bear_allowedUsers'), (snap) => {
+        const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as AllowedUser));
+        list.sort((a, b) => a.email.localeCompare(b.email));
+        setAllowedUsers(list);
+      });
+    }
+
     return () => {
       unsub();
       unsubSettings();
+      unsubAllowed();
     };
-  }, []);
+  }, [isAdmin]);
 
   const openAddModal = () => {
     setEditId(null);
@@ -62,17 +89,89 @@ export default function TeachersManagement() {
 
   const handleSaveTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name) return alert('請填寫教師姓名');
+    const cleaned = {
+      name: formData.name.trim().slice(0, 50),
+      title: formData.title.trim().slice(0, 50),
+      phone: formData.phone.trim().slice(0, 50),
+      email: formData.email.trim().slice(0, 254),
+    };
+    if (!cleaned.name) return alert('請填寫教師姓名');
+    if (cleaned.email && !isValidEmail(cleaned.email)) {
+      return alert('Email 格式不正確');
+    }
     try {
       if (editId) {
-        await updateDoc(doc(db, 'bear_teachers', editId), formData);
+        await updateDoc(doc(db, 'bear_teachers', editId), cleaned);
       } else {
-        await addDoc(collection(db, 'bear_teachers'), formData);
+        await addDoc(collection(db, 'bear_teachers'), cleaned);
       }
       setIsModalOpen(false);
-    } catch (err) {
+    } catch {
       alert('儲存失敗');
     }
+  };
+
+  const handleAddAllowedUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin) return;
+    const normalizedEmail = newAllowedEmail.trim().toLowerCase();
+    const cleanedName = newAllowedName.trim().slice(0, 100);
+
+    if (!isValidEmail(normalizedEmail)) {
+      setConfirmType('alert');
+      setConfirmTitle('格式錯誤');
+      setConfirmMessage('請輸入有效的 Google 電子郵件信箱。');
+      setConfirmAction(() => () => setShowConfirm(false));
+      setShowConfirm(true);
+      return;
+    }
+
+    if (normalizedEmail === ADMIN_EMAIL) {
+      setConfirmType('alert');
+      setConfirmTitle('提示');
+      setConfirmMessage('此信箱已是最高管理員，不需重複加入。');
+      setConfirmAction(() => () => setShowConfirm(false));
+      setShowConfirm(true);
+      return;
+    }
+
+    setSavingAllowed(true);
+    try {
+      await setDoc(doc(db, 'bear_allowedUsers', normalizedEmail), {
+        email: normalizedEmail,
+        name: cleanedName,
+        addedBy: user?.email?.toLowerCase() || ADMIN_EMAIL,
+        addedAt: Date.now(),
+      });
+      setNewAllowedEmail('');
+      setNewAllowedName('');
+    } catch (err) {
+      console.error(err);
+      setConfirmType('alert');
+      setConfirmTitle('新增失敗');
+      setConfirmMessage('新增授權信箱失敗，請確認 Firestore 安全規則已部署。');
+      setConfirmAction(() => () => setShowConfirm(false));
+      setShowConfirm(true);
+    } finally {
+      setSavingAllowed(false);
+    }
+  };
+
+  const requestDeleteAllowedUser = (emailId: string) => {
+    setConfirmType('confirm');
+    setConfirmTitle('移除登入授權');
+    setConfirmMessage(`確定要移除「${emailId}」的系統登入權限嗎？移除後該帳號將無法存取系統。`);
+    setConfirmAction(() => async () => {
+      try {
+        await deleteDoc(doc(db, 'bear_allowedUsers', emailId));
+      } catch (err) {
+        console.error(err);
+        alert('移除失敗');
+      } finally {
+        setShowConfirm(false);
+      }
+    });
+    setShowConfirm(true);
   };
 
   const requestDelete = (id: string, name: string) => {
@@ -233,6 +332,102 @@ export default function TeachersManagement() {
         </div>
       </div>
 
+      {/* 管理員專用：Google 帳號授權白名單管理 */}
+      {isAdmin && (
+        <div className="chalk-box border-yellow-400/80">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-4 border-b border-white/20 pb-3">
+            <h2 className="text-2xl font-bold text-yellow-300 flex items-center gap-2">
+              <ShieldCheck className="w-6 h-6" />
+              系統授權登入帳號管理（Google 白名單）
+            </h2>
+            <span className="text-xs bg-yellow-500/20 border border-yellow-400/50 text-yellow-200 px-3 py-1 rounded-full font-bold">
+              僅系統管理員可見與管理
+            </span>
+          </div>
+
+          <p className="text-sm text-green-100/80 mb-4">
+            只有下列名單內的 Google 帳號才能登入並讀取／編輯本班務系統資料。
+          </p>
+
+          <form onSubmit={handleAddAllowedUser} className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6 bg-black/20 p-4 rounded-xl border border-white/10">
+            <input
+              type="email"
+              required
+              maxLength={254}
+              placeholder="輸入要授權的教師 Google 信箱 (例: teacher@gmail.com)"
+              value={newAllowedEmail}
+              onChange={e => setNewAllowedEmail(e.target.value)}
+              className="chalk-input bg-white text-black rounded px-3 py-2 md:col-span-1 font-bold"
+            />
+            <input
+              type="text"
+              maxLength={100}
+              placeholder="備註姓名（選填，例：王老師）"
+              value={newAllowedName}
+              onChange={e => setNewAllowedName(e.target.value)}
+              className="chalk-input bg-white text-black rounded px-3 py-2 font-bold"
+            />
+            <button
+              type="submit"
+              disabled={savingAllowed}
+              className="chalk-btn bg-green-600 hover:bg-green-500 justify-center font-bold"
+            >
+              {savingAllowed ? <Loader2 className="w-5 h-5 animate-spin" /> : <MailPlus className="w-5 h-5" />}
+              加入授權白名單
+            </button>
+          </form>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b-2 border-white/40 bg-black/20">
+                  <th className="p-3">Google 信箱</th>
+                  <th className="p-3">備註姓名</th>
+                  <th className="p-3">身分</th>
+                  <th className="p-3 text-center w-24">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="border-b border-white/20 bg-yellow-500/10">
+                  <td className="p-3 font-bold text-yellow-200">{ADMIN_EMAIL}</td>
+                  <td className="p-3">最高權限管理員</td>
+                  <td className="p-3">
+                    <span className="bg-yellow-500 text-black text-xs font-bold px-2 py-0.5 rounded">系統管理員（固定）</span>
+                  </td>
+                  <td className="p-3 text-center text-xs text-white/50">不可移除</td>
+                </tr>
+                {allowedUsers.map(u => (
+                  <tr key={u.id} className="border-b border-white/20 hover:bg-white/10 transition-colors">
+                    <td className="p-3 font-bold">{u.email}</td>
+                    <td className="p-3">{u.name || '-'}</td>
+                    <td className="p-3">
+                      <span className="bg-blue-500/30 border border-blue-400/50 text-blue-200 text-xs font-bold px-2 py-0.5 rounded">授權教師</span>
+                    </td>
+                    <td className="p-3 text-center">
+                      <button
+                        type="button"
+                        onClick={() => requestDeleteAllowedUser(u.id)}
+                        className="p-2 hover:bg-red-500/50 rounded-full transition-colors group"
+                        title="移除授權"
+                      >
+                        <Trash2 className="w-4 h-4 text-red-300 group-hover:text-white" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {allowedUsers.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="p-4 text-center text-white/50 text-sm">
+                      目前尚未新增其他授權教師信箱（僅系統管理員可登入）
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {isModalOpen && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50 animate-fade-in backdrop-blur-sm">
           <form onSubmit={handleSaveTeacher} className="chalk-box max-w-md w-full relative">
@@ -244,6 +439,7 @@ export default function TeachersManagement() {
                 <label className="block text-yellow-200 text-sm mb-1">姓名 *</label>
                 <input 
                   type="text" 
+                  maxLength={50}
                   value={formData.name}
                   onChange={e => setFormData({...formData, name: e.target.value})}
                   className="chalk-input w-full bg-white text-black"
@@ -254,6 +450,7 @@ export default function TeachersManagement() {
                 <label className="block text-yellow-200 text-sm mb-1">職稱</label>
                 <input 
                   type="text" 
+                  maxLength={50}
                   value={formData.title}
                   onChange={e => setFormData({...formData, title: e.target.value})}
                   className="chalk-input w-full bg-white text-black"
@@ -262,7 +459,8 @@ export default function TeachersManagement() {
               <div>
                 <label className="block text-yellow-200 text-sm mb-1">聯絡電話</label>
                 <input 
-                  type="text" 
+                  type="tel" 
+                  maxLength={50}
                   value={formData.phone}
                   onChange={e => setFormData({...formData, phone: e.target.value})}
                   className="chalk-input w-full bg-white text-black"
@@ -272,6 +470,7 @@ export default function TeachersManagement() {
                 <label className="block text-yellow-200 text-sm mb-1">Email</label>
                 <input 
                   type="email" 
+                  maxLength={254}
                   value={formData.email}
                   onChange={e => setFormData({...formData, email: e.target.value})}
                   className="chalk-input w-full bg-white text-black"

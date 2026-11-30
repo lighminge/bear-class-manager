@@ -4,6 +4,7 @@ import { db } from '../lib/firebase';
 import { Calendar as CalendarIcon, Loader2, FileText, Plus, Trash2, X, PenTool } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import ConfirmModal from '../components/ConfirmModal';
+import { escapeHtml, formatHtmlText } from '../lib/sanitize';
 
 interface WeeklyEntry {
   weather: string;
@@ -204,7 +205,10 @@ export default function WeeklySchedule() {
   useEffect(() => {
     const fetchWeather = async () => {
       try {
-        const res = await fetch('https://api.open-meteo.com/v1/forecast?latitude=24.14&longitude=120.68&current_weather=true');
+        const res = await fetch(
+          'https://api.open-meteo.com/v1/forecast?latitude=24.14&longitude=120.68&current_weather=true',
+          { credentials: 'omit', referrerPolicy: 'no-referrer' }
+        );
         const data = await res.json();
         if (data && data.current_weather) {
           const w = data.current_weather.weathercode <= 3 ? '晴朗' : data.current_weather.weathercode <= 48 ? '多雲' : '雨天';
@@ -481,22 +485,21 @@ export default function WeeklySchedule() {
         else if (st.status !== 'unexcused') lCount++;
       });
       
-      const formatText = (text: string) => (text || '').replace(/\n/g, '<br>');
       const pageBreak = idx > 0 ? '<div style="page-break-before: always;"></div><br clear="all" style="page-break-before:always; mso-break-type:page-break" />' : '';
 
       htmlContent += `
         ${pageBreak}
         <div>
             <h1>小熊班 每日教學日誌</h1>
-            <h3>日期：${dateStr} (星期${['一','二','三','四','五'][idx]}) &nbsp;&nbsp;&nbsp; 天氣：${entry.weather || '未填寫'}</h3>
-            <h3>本週主題：${displayTheme}</h3>
+            <h3>日期：${escapeHtml(dateStr)} (星期${['一','二','三','四','五'][idx]}) &nbsp;&nbsp;&nbsp; 天氣：${escapeHtml(entry.weather || '未填寫')}</h3>
+            <h3>本週主題：${escapeHtml(displayTheme)}</h3>
             <div class="att-summary">在籍：${enrolledCount}人 &nbsp;|&nbsp; 出席：${pCount}人 &nbsp;|&nbsp; 請假：${lCount}人</div>
             <table>
-                <tr><th>📌 教學活動</th><td>${formatText(entry.act)}</td></tr>
-                <tr><th>💪 大肌肉運動</th><td>${formatText(entry.motor)}</td></tr>
-                <tr><th>💭 教學省思</th><td>${formatText(entry.ref)}</td></tr>
-                <tr><th>📝 軼事記錄</th><td>${formatText(entry.ane)}</td></tr>
-                <tr><th>🤝 親師溝通</th><td>${formatText(entry.com)}</td></tr>
+                <tr><th>📌 教學活動</th><td>${formatHtmlText(entry.act)}</td></tr>
+                <tr><th>💪 大肌肉運動</th><td>${formatHtmlText(entry.motor)}</td></tr>
+                <tr><th>💭 教學省思</th><td>${formatHtmlText(entry.ref)}</td></tr>
+                <tr><th>📝 軼事記錄</th><td>${formatHtmlText(entry.ane)}</td></tr>
+                <tr><th>🤝 親師溝通</th><td>${formatHtmlText(entry.com)}</td></tr>
             </table>
         </div>
       `;
@@ -511,6 +514,7 @@ export default function WeeklySchedule() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const getTeacherColor = (name: string) => {

@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
-import { Sun, Cloud, CloudRain, Home as HomeIcon } from 'lucide-react';
+import { Sun, Cloud, CloudRain, Home as HomeIcon, LogOut, ShieldCheck } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
 
 export default function Header() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { user, isAdmin, logout } = useAuth();
   const today = new Date();
   
   const [temp, setTemp] = useState<string>('--');
@@ -13,7 +15,10 @@ export default function Header() {
   useEffect(() => {
     const fetchWeather = async () => {
       try {
-        const res = await fetch('https://api.open-meteo.com/v1/forecast?latitude=24.14&longitude=120.68&current_weather=true');
+        const res = await fetch(
+          'https://api.open-meteo.com/v1/forecast?latitude=24.14&longitude=120.68&current_weather=true',
+          { credentials: 'omit', referrerPolicy: 'no-referrer' }
+        );
         const data = await res.json();
         if (data && data.current_weather) {
           setTemp(data.current_weather.temperature.toString());
@@ -37,7 +42,7 @@ export default function Header() {
   const weatherDisplay = getWeatherDisplay();
 
   return (
-    <header className="flex flex-col md:flex-row justify-between items-center mb-8 border-b-4 border-white/50 pb-4 border-dashed">
+    <header className="flex flex-col md:flex-row justify-between items-center mb-8 border-b-4 border-white/50 pb-4 border-dashed gap-4">
       <div 
         className="flex items-center gap-3 cursor-pointer group" 
         onClick={() => navigate('/')}
@@ -48,7 +53,7 @@ export default function Header() {
         </h1>
       </div>
       
-      <div className="flex items-center gap-6 mt-4 md:mt-0">
+      <div className="flex flex-wrap items-center justify-center gap-4">
         {/* 天氣與日曆 */}
         <div className="flex items-center gap-4 bg-white/10 p-3 rounded-xl border border-white/30 backdrop-blur-sm shadow-lg">
           <div className="flex flex-col items-center justify-center border-2 border-white rounded bg-red-900 overflow-hidden shadow-inner w-16 h-20">
@@ -70,15 +75,42 @@ export default function Header() {
             <span className="text-sm text-yellow-100 font-bold tracking-widest mt-0.5">{weatherDisplay.text}</span>
           </div>
         </div>
-        
-        {!isHome && (
-          <button 
-            onClick={() => navigate('/')} 
-            className="chalk-btn"
-          >
-            <HomeIcon className="w-5 h-5" /> 回首頁
-          </button>
-        )}
+
+        {/* 登入使用者狀態與操作按鈕 */}
+        <div className="flex flex-col items-end gap-2">
+          {user && (
+            <div className="flex items-center gap-2 bg-black/25 px-3 py-1.5 rounded-lg border border-white/20 text-xs">
+              {isAdmin && (
+                <span className="inline-flex items-center gap-1 bg-yellow-500 text-black font-bold px-1.5 py-0.5 rounded">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  管理員
+                </span>
+              )}
+              <span className="text-yellow-100 font-bold max-w-[180px] truncate" title={user.email || ''}>
+                {user.displayName || user.email}
+              </span>
+              <button
+                type="button"
+                onClick={logout}
+                className="ml-1 inline-flex items-center gap-1 bg-red-600/80 hover:bg-red-500 text-white font-bold px-2 py-1 rounded transition-colors cursor-pointer"
+                title="登出系統"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                登出
+              </button>
+            </div>
+          )}
+
+          {!isHome && (
+            <button 
+              type="button"
+              onClick={() => navigate('/')} 
+              className="chalk-btn"
+            >
+              <HomeIcon className="w-5 h-5" /> 回首頁
+            </button>
+          )}
+        </div>
       </div>
     </header>
   );

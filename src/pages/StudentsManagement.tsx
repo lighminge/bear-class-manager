@@ -131,9 +131,19 @@ export default function StudentsManagement() {
     }
 
     const data = {
-      academicYear, seatNo, name, gender, status,
-      allergens, emergencyContact, emergencyPhone
+      academicYear: academicYear.trim().slice(0, 10),
+      seatNo: String(seatNo).trim().slice(0, 10),
+      name: name.trim().slice(0, 50),
+      gender: gender === '女' ? '女' : '男',
+      status: ['在學', '休學', '轉出', '畢業'].includes(status) ? status : '在學',
+      allergens: allergens.trim().slice(0, 500),
+      emergencyContact: emergencyContact.trim().slice(0, 100),
+      emergencyPhone: emergencyPhone.trim().slice(0, 50),
     };
+    if (!data.name || !data.seatNo) {
+      alert('請填寫學生座號與姓名');
+      return;
+    }
 
     try {
       if (editId) {
@@ -288,11 +298,11 @@ export default function StudentsManagement() {
                 </div>
                 <div>
                   <label className="block text-yellow-200 text-sm mb-1">座號 *</label>
-                  <input required type="number" placeholder="座號" value={seatNo} onChange={e => setSeatNo(e.target.value)} className="chalk-input w-full text-black bg-white" />
+                  <input required type="number" min={1} max={999} placeholder="座號" value={seatNo} onChange={e => setSeatNo(e.target.value)} className="chalk-input w-full text-black bg-white" />
                 </div>
                 <div>
                   <label className="block text-yellow-200 text-sm mb-1">姓名 *</label>
-                  <input required type="text" placeholder="姓名" value={name} onChange={e => setName(e.target.value)} className="chalk-input w-full text-black bg-white" />
+                  <input required type="text" maxLength={50} placeholder="姓名" value={name} onChange={e => setName(e.target.value)} className="chalk-input w-full text-black bg-white" />
                 </div>
                 <div>
                   <label className="block text-yellow-200 text-sm mb-1">性別 *</label>
@@ -312,15 +322,15 @@ export default function StudentsManagement() {
                 </div>
                 <div>
                   <label className="block text-yellow-200 text-sm mb-1">過敏原</label>
-                  <input type="text" placeholder="過敏原 (無則免填)" value={allergens} onChange={e => setAllergens(e.target.value)} className="chalk-input w-full text-black bg-white" />
+                  <input type="text" maxLength={500} placeholder="過敏原 (無則免填)" value={allergens} onChange={e => setAllergens(e.target.value)} className="chalk-input w-full text-black bg-white" />
                 </div>
                 <div>
                   <label className="block text-yellow-200 text-sm mb-1">緊急聯絡人</label>
-                  <input type="text" placeholder="緊急聯絡人 (非必填)" value={emergencyContact} onChange={e => setEmergencyContact(e.target.value)} className="chalk-input w-full text-black bg-white" />
+                  <input type="text" maxLength={100} placeholder="緊急聯絡人 (非必填)" value={emergencyContact} onChange={e => setEmergencyContact(e.target.value)} className="chalk-input w-full text-black bg-white" />
                 </div>
                 <div>
                   <label className="block text-yellow-200 text-sm mb-1">緊急聯絡電話</label>
-                  <input type="text" placeholder="聯絡電話 (非必填)" value={emergencyPhone} onChange={e => setEmergencyPhone(e.target.value)} className="chalk-input w-full text-black bg-white" />
+                  <input type="tel" maxLength={50} placeholder="聯絡電話 (非必填)" value={emergencyPhone} onChange={e => setEmergencyPhone(e.target.value)} className="chalk-input w-full text-black bg-white" />
                 </div>
                 <div className="md:col-span-2 flex justify-end gap-3 mt-6 pt-4 border-t border-white/20">
                   <button type="button" onClick={() => setIsModalOpen(false)} className="chalk-btn bg-black/20 text-white hover:bg-black/40">取消</button>

@@ -509,7 +509,13 @@ export default function AnnualCalendar() {
       {loading ? (
         <div className="flex justify-center p-12"><Loader2 className="animate-spin w-12 h-12 text-white/50" /></div>
       ) : (
-        <div className="chalk-box overflow-x-auto bg-[#e8eed2] p-6 text-black" style={{ backgroundImage: 'url(https://www.transparenttextures.com/patterns/rice-paper-2.png)' }}>
+        <div
+          className="chalk-box overflow-x-auto bg-[#e8eed2] p-6 text-black"
+          style={{
+            backgroundImage: 'radial-gradient(rgba(0, 0, 0, 0.04) 1px, transparent 0)',
+            backgroundSize: '16px 16px',
+          }}
+        >
           <table className="w-full text-left border-collapse min-w-[1200px] border-2 border-black/80 bg-white/80 backdrop-blur-sm shadow-xl">
             <thead>
               <tr className="border-b-2 border-black/80 bg-stone-100">
