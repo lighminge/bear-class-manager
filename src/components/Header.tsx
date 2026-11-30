@@ -54,29 +54,7 @@ export default function Header() {
       </div>
       
       <div className="flex flex-wrap items-center justify-center gap-4">
-        {/* 天氣與日曆 */}
-        <div className="flex items-center gap-4 bg-white/10 p-3 rounded-xl border border-white/30 backdrop-blur-sm shadow-lg">
-          <div className="flex flex-col items-center justify-center border-2 border-white rounded bg-red-900 overflow-hidden shadow-inner w-16 h-20">
-            <div className="bg-red-600 w-full text-center text-xs py-0.5 text-white font-bold border-b border-white">
-              {today.getMonth() + 1}月
-            </div>
-            <div className="bg-white w-full flex-1 flex items-center justify-center text-red-900 font-bold text-2xl">
-              {today.getDate().toString().padStart(2, '0')}
-            </div>
-            <div className="bg-red-800 w-full text-center text-[10px] py-0.5 text-white font-bold border-t border-white">
-              星期{['日', '一', '二', '三', '四', '五', '六'][today.getDay()]}
-            </div>
-          </div>
-          <div className="flex flex-col items-center justify-center text-center w-16" title="臺中市即時天氣">
-            <div className="text-3xl flex justify-center">
-              {weatherDisplay.icon}
-            </div>
-            <span className="text-sm mt-1 font-bold">{temp}°C</span>
-            <span className="text-sm text-yellow-100 font-bold tracking-widest mt-0.5">{weatherDisplay.text}</span>
-          </div>
-        </div>
-
-        {/* 登入使用者狀態與操作按鈕 */}
+        {/* 登入使用者狀態與操作按鈕（位於日期區塊左方） */}
         <div className="flex flex-col items-end gap-2">
           {user && (
             <div className="flex items-center gap-2 bg-black/25 px-3 py-1.5 rounded-lg border border-white/20 text-xs">
@@ -110,6 +88,28 @@ export default function Header() {
               <HomeIcon className="w-5 h-5" /> 回首頁
             </button>
           )}
+        </div>
+
+        {/* 天氣與日曆 */}
+        <div className="flex items-center gap-4 bg-white/10 p-3 rounded-xl border border-white/30 backdrop-blur-sm shadow-lg">
+          <div className="flex flex-col items-center justify-center border-2 border-white rounded bg-red-900 overflow-hidden shadow-inner w-16 h-20">
+            <div className="bg-red-600 w-full text-center text-xs py-0.5 text-white font-bold border-b border-white">
+              {today.getMonth() + 1}月
+            </div>
+            <div className="bg-white w-full flex-1 flex items-center justify-center text-red-900 font-bold text-2xl">
+              {today.getDate().toString().padStart(2, '0')}
+            </div>
+            <div className="bg-red-800 w-full text-center text-[10px] py-0.5 text-white font-bold border-t border-white">
+              星期{['日', '一', '二', '三', '四', '五', '六'][today.getDay()]}
+            </div>
+          </div>
+          <div className="flex flex-col items-center justify-center text-center w-16" title="臺中市即時天氣">
+            <div className="text-3xl flex justify-center">
+              {weatherDisplay.icon}
+            </div>
+            <span className="text-sm mt-1 font-bold">{temp}°C</span>
+            <span className="text-sm text-yellow-100 font-bold tracking-widest mt-0.5">{weatherDisplay.text}</span>
+          </div>
         </div>
       </div>
     </header>

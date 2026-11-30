@@ -349,28 +349,34 @@ export default function TeachersManagement() {
             只有下列名單內的 Google 帳號才能登入並讀取／編輯本班務系統資料。
           </p>
 
-          <form onSubmit={handleAddAllowedUser} className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6 bg-black/20 p-4 rounded-xl border border-white/10">
-            <input
-              type="email"
-              required
-              maxLength={254}
-              placeholder="輸入要授權的教師 Google 信箱 (例: teacher@gmail.com)"
-              value={newAllowedEmail}
-              onChange={e => setNewAllowedEmail(e.target.value)}
-              className="chalk-input bg-white text-black rounded px-3 py-2 md:col-span-1 font-bold"
-            />
-            <input
-              type="text"
-              maxLength={100}
-              placeholder="備註姓名（選填，例：王老師）"
-              value={newAllowedName}
-              onChange={e => setNewAllowedName(e.target.value)}
-              className="chalk-input bg-white text-black rounded px-3 py-2 font-bold"
-            />
+          <form onSubmit={handleAddAllowedUser} className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end mb-6 bg-black/20 p-4 rounded-xl border border-white/10">
+            <div>
+              <label className="block text-yellow-200 text-sm font-bold mb-1">授權教師 Google 信箱 *</label>
+              <input
+                type="email"
+                required
+                maxLength={254}
+                placeholder="例：teacher@gmail.com"
+                value={newAllowedEmail}
+                onChange={e => setNewAllowedEmail(e.target.value)}
+                className="w-full bg-white text-black placeholder:text-gray-500 border-2 border-white/60 focus:border-yellow-400 rounded-lg px-3 py-2 outline-none font-bold"
+              />
+            </div>
+            <div>
+              <label className="block text-yellow-200 text-sm font-bold mb-1">備註姓名（選填）</label>
+              <input
+                type="text"
+                maxLength={100}
+                placeholder="例：王老師"
+                value={newAllowedName}
+                onChange={e => setNewAllowedName(e.target.value)}
+                className="w-full bg-white text-black placeholder:text-gray-500 border-2 border-white/60 focus:border-yellow-400 rounded-lg px-3 py-2 outline-none font-bold"
+              />
+            </div>
             <button
               type="submit"
               disabled={savingAllowed}
-              className="chalk-btn bg-green-600 hover:bg-green-500 justify-center font-bold"
+              className="chalk-btn bg-green-600 hover:bg-green-500 justify-center font-bold h-[44px]"
             >
               {savingAllowed ? <Loader2 className="w-5 h-5 animate-spin" /> : <MailPlus className="w-5 h-5" />}
               加入授權白名單
